@@ -37,3 +37,23 @@ jobs:
             grep -q "$f" /tmp/pack.txt || { echo "::error::发布内容缺少 $f"; exit 1; }
           done
           echo "OK：发布内容校验通过"
+
+  compatibility:
+    name: DSH 工具注册与账户查询
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dsh: ["0.2.1-rc.5", "0.4.0-rc.2"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.x"
+      - name: 在临时副本中验证实际 DSH 工具包
+        env:
+          VERSION: ${{ matrix.dsh }}
+          DSH_REAL_TOOLS: "1"
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dsh" --ignore-scripts --no-audit --no-fund --no-save "@deepseek-ai/dsh-tools@$VERSION" "@deepseek-ai/dsh-typert-protocol@$VERSION"
+          cp -r package.json lib scripts "$RUNNER_TEMP/dsh/"
+          node "$RUNNER_TEMP/dsh/scripts/balance.test.mjs"

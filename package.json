@@ -1,6 +1,6 @@
 {
   "name": "dsh-balance-monitor",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "DeepSeek Harness (DSH) API 余额监控插件：实时监控 DeepSeek API 余额，低于设定阈值时自动暂停任务并询问用户，支持一键跳转开放平台充值。",
   "keywords": [
     "deepseek",
@@ -40,7 +40,7 @@
     "dsh-balance-config.example.json"
   ],
   "scripts": {
-    "verify": "node scripts/verify.js",
+    "verify": "node scripts/verify.js && node scripts/balance.test.mjs",
     "pack:dry": "npm pack --dry-run"
   },
   "dsh": {
@@ -57,8 +57,8 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-tools": "^0.1.0-rc.6",
-    "@deepseek-ai/dsh-typert-protocol": "^0.1.0-rc.6"
+    "@deepseek-ai/dsh-tools": "^0.1.0-rc.6 || 0.2.1-rc.5 || 0.4.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": "^0.1.0-rc.6 || 0.2.1-rc.5 || 0.4.0-rc.2"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

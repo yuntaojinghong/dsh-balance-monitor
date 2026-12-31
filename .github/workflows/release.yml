@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      require_npm:
+        description: 缺少 npm 发布凭据时将任务标记为失败（请选择版本标签）
+        type: boolean
+        default: true
 
 jobs:
   # 创建 GitHub Release —— 不依赖 npm 发布，任何情况下都会执行
@@ -21,6 +26,7 @@ jobs:
 
       - name: 校验版本号一致性（tag / package.json / CHANGELOG）
         run: |
+          test "$GITHUB_REF_TYPE" = tag || { echo "::error::请从版本标签发布"; exit 1; }
           node -e '
             const fs = require("fs");
             const tag = process.env.GITHUB_REF_NAME.replace(/^v/, "");
@@ -41,44 +47,81 @@ jobs:
       - name: 发布前自检
         run: npm run verify
 
-      - name: 创建 GitHub Release
+      - name: 打包并验证安装内容
+        run: |
+          npm pack --silent
+          mkdir "$RUNNER_TEMP/smoke"
+          npm install --prefix "$RUNNER_TEMP/smoke" --offline --no-audit --no-fund --ignore-scripts --legacy-peer-deps ./*.tgz
+          pkg="$RUNNER_TEMP/smoke/node_modules/$(node -p "require('./package.json').name")"
+          test "$(node -p "require('$pkg/package.json').version")" = "${GITHUB_REF_NAME#v}"
+          node --check "$pkg/lib/index.js"
+          node --check "$pkg/lib/client.js"
+          test -f "$pkg/cordis.patch.yml"
+
+      - name: 创建 GitHub Release 并附上可离线安装的包
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          draft: false
+          body: |
+            校验完整余额字段，异常时显示查询失败。卡片显示实际币种和上次成功时间。沿用 Node fetch，增加两个实测 DSH 依赖版本。发布时附带经安装校验的 tgz 并区分 GitHub 与 npm 结果。
+          files: "*.tgz"
+          fail_on_unmatched_files: true
 
-  # 发布到 npm —— 仅在配置了 NPM_TOKEN 时执行；失败不影响上面的 Release
   npm:
-    name: 发布到 npm（可选）
-    runs-on: ubuntu-latest
+    name: 确认 npm 发布方式
     needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.x"
-          registry-url: "https://registry.npmjs.org"
-
-      # 未配置 secret 时 `secrets.NPM_TOKEN` 的取值在不同上下文里可能是空串也可能是
-      # null，用 `!= ''` / 真值判断都不可靠（曾导致此处被误判为「已配置」而执行
-      # npm publish 失败）。因此把「有没有凭据」交给 shell 判定，再以 step 输出
-      # 作为后续步骤唯一的闸门 —— 字符串比较不存在歧义。
-      - name: 检查 NPM_TOKEN 是否已配置
+      - name: 检查 npm 发布凭据
         id: token
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          REQUIRED: ${{ inputs.require_npm }}
         run: |
           if [ -n "$NODE_AUTH_TOKEN" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "### 仅发布 GitHub，npm 未更新" >> "$GITHUB_STEP_SUMMARY"
+            echo "缺少 NPM_TOKEN。配置后可从此版本标签重新运行 Release。" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$REQUIRED" = true ]; then echo "::error::缺少 npm 发布凭据"; exit 1; fi
+            echo "::warning::仅发布 GitHub，npm 未更新"
           fi
-
-      - name: 未配置 NPM_TOKEN，跳过发布
-        if: steps.token.outputs.configured != 'true'
-        run: echo "::notice::未配置 NPM_TOKEN secret，跳过 npm 发布。配置后重跑本流程即可发布。"
-
-      - name: 发布到 npm
+      - uses: actions/setup-node@v4
         if: steps.token.outputs.configured == 'true'
-        run: npm publish --access public
+        with:
+          node-version: "22.x"
+          registry-url: "https://registry.npmjs.org"
+      - name: 下载同一标签下验证过的发布包
+        if: steps.token.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p "*.tgz"
+      - name: 发布到 npm 并核验 latest
+        if: steps.token.outputs.configured == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          pkg="${GITHUB_REPOSITORY#*/}"
+          file="$pkg-$version.tgz"
+          test -f "$file"
+          expected="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+          existing="$(npm view "$pkg@$version" dist.integrity --prefer-online 2>/dev/null || true)"
+          if [ -z "$existing" ]; then
+            npm publish "$file" --access public --ignore-scripts
+          elif [ "$existing" != "$expected" ]; then
+            echo "::error::该版本已有不同内容，停止发布"
+            exit 1
+          fi
+          for n in 1 2 3 4 5; do
+            if [ "$(npm view "$pkg" version --prefer-online)" = "$version" ] &&
+               [ "$(npm view "$pkg@$version" dist.integrity --prefer-online)" = "$expected" ]; then
+              echo "### 已验证 npm $pkg@$version 和 GitHub 发布包一致" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "::error::npm latest 版本或分发包内容与标签不一致"
+          exit 1

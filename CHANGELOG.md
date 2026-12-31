@@ -3,6 +3,10 @@
 本文件记录 dsh-balance-monitor 的所有重要变更。
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.0.9] - 2026-12-31
+
+- 校验完整余额字段，异常时显示查询失败。卡片显示实际币种和上次成功时间。沿用 Node fetch，增加两个实测 DSH 依赖版本。发布时附带经安装校验的 tgz 并区分 GitHub 与 npm 结果。
+
 ## [1.0.8] - 2026-09-13
 
 ### Added

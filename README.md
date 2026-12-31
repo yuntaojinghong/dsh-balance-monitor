@@ -15,6 +15,12 @@ dsh plugin --profile web add dsh-balance-monitor
 
 ---
 
+## 版本与兼容性
+
+1.0.9 使用 Node.js 内置 fetch，要求 Node 22.19+（22.x）或 24+。npm 1.0.7 仍调用 Windows 的 curl.exe。请先用 `npm view dsh-balance-monitor version` 核实注册表版本。若尚未同步，可从 [GitHub Release](https://github.com/yuntaojinghong/dsh-balance-monitor/releases/tag/v1.0.9) 下载 tgz，解压后按下方 link 方式安装 package 目录。
+
+在 Node 24 上，用实际 dsh-tools 0.1.0-rc.6、0.2.1-rc.5、0.4.0-rc.2 验证了插件加载、工具注册和模拟余额响应。宿主服务由测试桩提供。额度按接口返回的币种判断，不做汇率换算。查询失败会保留上次成功时间，并允许当前任务继续。
+
 ## 📑 目录
 
 - [功能特性](#-功能特性)
@@ -242,7 +248,7 @@ check_api_balance(threshold?: number, ask_if_low?: boolean)
 ```
 
 - **API Key**：复用 `DEEPSEEK_API_KEY` 凭据引用（与 DeepSeek LLM/搜索提供方同一密钥），每次查询实时解析，更换密钥无需重启。
-- **零依赖外部服务**：余额请求由宿主经本机 `curl.exe` 发起。
+- **跨平台查询**。宿主通过 Node.js 内置 fetch 调用余额接口，无需安装 curl。
 - **总开关（enabled）**：关闭后自动查询、强制检查与工具调用一律跳过，客户端隐藏余额卡片、停止通知；重新开启立即恢复。
 
 ---
